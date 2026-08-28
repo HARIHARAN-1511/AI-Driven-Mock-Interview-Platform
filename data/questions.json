@@ -1,0 +1,37 @@
+{
+  "Machine Learning": [
+    "Explain the bias-variance tradeoff and how you handle it in practice.",
+    "Walk me through how you would build an end-to-end ML pipeline for a classification problem.",
+    "How do you handle imbalanced datasets?",
+    "What is the difference between bagging and boosting?",
+    "Describe a time when your model failed in production and how you fixed it."
+  ],
+  "Backend": [
+    "How do you design a REST API for high-traffic applications?",
+    "Explain database indexing and when you would use it.",
+    "What is the difference between SQL and NoSQL? When do you choose each?",
+    "Describe how you would implement caching in a web application.",
+    "Walk me through how you debug a production issue with slow API response times."
+  ],
+  "Frontend": [
+    "Explain the virtual DOM and why React uses it.",
+    "How do you optimize the performance of a React application?",
+    "What is the difference between server-side rendering and client-side rendering?",
+    "How do you handle state management in large-scale frontend applications?",
+    "Describe your approach to making a web application accessible."
+  ],
+  "AI": [
+    "What is the difference between supervised, unsupervised, and reinforcement learning?",
+    "Explain how transformer architecture works at a high level.",
+    "What are embeddings and how are they used in NLP?",
+    "How would you evaluate the quality of a generative AI model?",
+    "Describe a real-world AI ethics concern and how you would address it."
+  ],
+  "Behavioral": [
+    "Tell me about yourself and walk me through your most impactful project.",
+    "Describe a time you faced a technical challenge and how you overcame it.",
+    "Tell me about a time you disagreed with a teammate. How did you resolve it?",
+    "What is your greatest technical strength and how have you applied it?",
+    "Where do you see yourself in 3 years and how does this role fit that vision?"
+  ]
+}
