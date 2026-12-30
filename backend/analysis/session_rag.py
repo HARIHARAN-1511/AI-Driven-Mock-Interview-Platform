@@ -101,11 +101,12 @@ class SessionRAG:
             for i, c in enumerate(chunk_resume(jd_text or ""))
         ]
 
-        self.resume_collection = self._index_document(
-            client, model,
-            collection_name=f"{self.session_id}_resume",
-            chunks=self.resume_chunks,
-        )
+        if self.resume_chunks:
+            self.resume_collection = self._index_document(
+                client, model,
+                collection_name=f"{self.session_id}_resume",
+                chunks=self.resume_chunks,
+            )
         if self.jd_chunks:
             self.jd_collection = self._index_document(
                 client, model,

@@ -26,6 +26,7 @@ export default function useSpeechRecognition() {
   const recognitionRef = useRef(null);
   const listeningRef = useRef(false);
   const transcriptRef = useRef("");
+  const interimRef = useRef("");
 
   const start = useCallback(() => {
     if (!supported || listeningRef.current) return false;
@@ -50,6 +51,7 @@ export default function useSpeechRecognition() {
           finalText.trim();
         setTranscript(transcriptRef.current);
       }
+      interimRef.current = interimText;
       setInterim(interimText);
     };
 
@@ -89,12 +91,19 @@ export default function useSpeechRecognition() {
       recognitionRef.current.abort();
       recognitionRef.current = null;
     }
+    const tail = interimRef.current.trim();
+    if (tail) {
+      transcriptRef.current = `${transcriptRef.current} ${tail}`.trim();
+      setTranscript(transcriptRef.current);
+      interimRef.current = "";
+    }
     setInterim("");
     return transcriptRef.current;
   }, []);
 
   const reset = useCallback(() => {
     transcriptRef.current = "";
+    interimRef.current = "";
     setTranscript("");
     setInterim("");
   }, []);

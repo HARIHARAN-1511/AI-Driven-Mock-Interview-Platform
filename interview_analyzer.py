@@ -50,7 +50,7 @@ class InterviewAnalyzer:
         """Check grammar using LanguageTool"""
         matches = self.grammar_tool.check(text)
         return [{
-            'error': match.ruleId,
+            'error': match.rule_id,
             'message': match.message,
             'suggestions': match.replacements,
             'context': match.context

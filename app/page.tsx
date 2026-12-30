@@ -28,7 +28,7 @@ export default function Home() {
               How it works
             </button>
             <Link
-              href="https://github.com/MohamedArafath205/mock-interviewer"
+              href="https://github.com/hariharan-1511/AI-Driven-Mock-Interview-Platform"
               target="_blank"
               className="text-[#8B9BB4] hover:text-[#F0F4FF] text-sm transition-colors no-underline hidden sm:block"
             >
@@ -122,7 +122,7 @@ export default function Home() {
           >
             {[
               "🔒 No credit card",
-              "⚡ Powered by Groq + Llama 3",
+              "⚡ Powered by Groq",
               "🎤 Browser speech recognition",
             ].map((badge) => (
               <span
@@ -285,7 +285,7 @@ export default function Home() {
       {/* ── Footer ── */}
       <footer className="border-t border-[#1A2535] py-6 text-center">
         <p className="text-[#8B9BB4] text-sm">
-          Built with Groq · Llama 3 · Browser Web Speech API · Completely free.
+          Built with Groq · Browser Web Speech API · Completely free.
         </p>
       </footer>
     </div>

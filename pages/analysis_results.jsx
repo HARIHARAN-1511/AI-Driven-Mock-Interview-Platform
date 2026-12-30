@@ -3,6 +3,9 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/router";
 import Head from "next/head";
 
+import HesitationTimeline from "../components/report/HesitationTimeline";
+import SourceChunks from "../components/report/SourceChunks";
+
 const ease = [0.165, 0.84, 0.44, 1];
 
 export default function AnalysisResults() {
@@ -275,6 +278,17 @@ export default function AnalysisResults() {
             </div>
           </motion.div>
 
+          {feedback.ai_feedback === false && (
+            <p className="mb-8 p-3 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/20 text-[#F59E0B] text-sm">
+              AI feedback was unavailable, so the summary and tips above are
+              standard text. Check the API key in your .env file.
+            </p>
+          )}
+
+          <div className="mb-8">
+            <HesitationTimeline timeline={feedback.hesitation_timeline} />
+          </div>
+
           {/* ── Per-Question Breakdown ── */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -286,30 +300,44 @@ export default function AnalysisResults() {
               Per-Question Breakdown
             </h3>
             <div className="space-y-3">
-              {(feedback.question_scores || []).map((qs, i) => (
+              {(feedback.questions || []).map((qs, i) => (
                 <div
                   key={i}
                   className="bg-[#0F1520] border border-[#1A2535] rounded-xl p-5"
                 >
                   <p className="text-[#F0F4FF] text-sm font-medium mb-3">
-                    Q{i + 1}: {qs.question}
+                    Q{i + 1}{qs.type === "followup" ? " (follow-up)" : ""}: {qs.question}
                   </p>
                   <div className="flex items-center gap-3">
                     <div className="flex-1 bg-[#1A2535] rounded-full h-2">
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{
-                          width: `${((qs.score || 0) / 10) * 100}%`,
+                          width: `${qs.score || 0}%`,
                         }}
                         transition={{ duration: 0.8, ease }}
                         className="h-2 rounded-full bg-gradient-to-r from-[#6C63FF] to-[#00D4FF]"
                       />
                     </div>
-                    <span className="text-[#F0F4FF] text-sm font-semibold w-10 text-right">
-                      {qs.score}/10
+                    <span className="text-[#F0F4FF] text-sm font-semibold w-16 text-right">
+                      {qs.score}/100
                     </span>
                   </div>
-                  <p className="text-[#8B9BB4] text-xs mt-2">{qs.feedback}</p>
+                  <p className="text-[#8B9BB4] text-xs mt-2">
+                    Depth {qs.depth?.depth_score ?? 0}/100 ·{" "}
+                    {qs.delivery?.word_count ?? 0} words ·{" "}
+                    {qs.filler_words?.total ?? 0} filler words
+                    {qs.delivery?.words_per_minute
+                      ? ` · ${qs.delivery.words_per_minute} wpm`
+                      : ""}
+                  </p>
+                  <p className="text-[#8B9BB4]/80 text-xs mt-2 whitespace-pre-wrap">
+                    Your answer: {qs.answer}
+                  </p>
+                  <SourceChunks
+                    sources={qs.sources}
+                    groundingQuality={qs.grounding_quality}
+                  />
                 </div>
               ))}
             </div>
@@ -352,6 +380,13 @@ export default function AnalysisResults() {
               <p className="text-[#8B9BB4] text-xs uppercase tracking-wider mb-2">
                 Grammar Errors
               </p>
+              {grammarAnalysis.checked === false ? (
+                <>
+                  <p className="text-2xl font-bold mb-1 text-[#8B9BB4]">—</p>
+                  <p className="text-[#8B9BB4] text-xs">Not checked</p>
+                </>
+              ) : (
+                <>
               <p
                 className={`text-2xl font-bold mb-1 ${
                   (grammarAnalysis.total_errors || 0) === 0
@@ -366,6 +401,8 @@ export default function AnalysisResults() {
                   ? "No grammar issues detected"
                   : `${grammarAnalysis.total_errors} issue(s) found`}
               </p>
+                </>
+              )}
             </div>
 
             {/* Sentiment */}
@@ -447,7 +484,7 @@ export default function AnalysisResults() {
 
           {/* Footer */}
           <p className="text-center text-[#8B9BB4]/30 text-xs mt-10 no-print">
-            Powered by Nova AI · Llama 3.1 on Groq · 100% Free
+            Powered by Nova AI · 100% Free
           </p>
         </div>
       </div>

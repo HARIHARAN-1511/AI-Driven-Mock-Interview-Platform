@@ -1,53 +1,36 @@
-# Mock Interviewer Backend
+# Nova Backend
 
-This is the FastAPI backend for the Mock Interviewer application. It provides endpoints for video transcription, feedback generation, and question management.
+FastAPI backend for the mock interview app. Python 3.11–3.13.
 
-## Setup
+## Run
 
-1. Create a virtual environment:
+From the project root:
+
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+cp .env.example .env   # add GROQ_API_KEY
+bash backend/setup.sh  # or: python backend/setup.py
 ```
 
-2. Install dependencies:
+The server starts at `http://localhost:8000`; API docs are at `/docs`.
+
+## Interview endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /parse-resume`, `POST /parse-jd` | PDF or TXT to text |
+| `POST /extract-entities` | Skills preview |
+| `POST /start-session` | Build the coverage map and index the documents |
+| `POST /next-question` | Next question |
+| `POST /submit-answer` | Record an answer, maybe return a follow-up |
+| `POST /finish-session` | Scored report |
+
+## Tests
+
 ```bash
-pip install -r requirements.txt
+cd backend
+pip install pytest
+pytest test_rag_core.py
+python test_endpoints.py   # needs the server running
 ```
 
-3. Create a `.env` file in the backend directory and add your OpenAI API key:
-```
-OPENAI_API_KEY=your_openai_api_key_here
-```
-
-## Running the Server
-
-To run the development server:
-```bash
-uvicorn main:app --reload
-```
-
-The server will start at `http://localhost:8000`
-
-## API Endpoints
-
-### GET /
-- Welcome message
-
-### POST /transcribe
-- Transcribes audio from an uploaded file
-- Returns the transcript text
-
-### POST /generate-feedback
-- Generates feedback based on the interview transcript
-- Returns feedback text
-
-### GET /get-questions
-- Returns a list of questions based on the topic
-- Query parameter: `topic` (e.g., "Behavioral" or "Technical")
-
-## API Documentation
-
-Once the server is running, you can access the API documentation at:
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc` 
+Sessions are kept in memory, so restarting the server ends them.

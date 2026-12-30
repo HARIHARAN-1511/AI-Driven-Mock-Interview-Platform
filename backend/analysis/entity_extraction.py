@@ -272,11 +272,10 @@ def _extract_project_section(text: str) -> str:
 def extract_projects(text: str, max_projects: int = 8) -> List[str]:
     """
     Heuristic project-name extraction from a 'Projects' section:
-    bullet leads and short standalone title lines. Falls back to scanning
-    the whole document for bullet leads when no Projects heading exists.
+    bullet leads and short standalone title lines. Documents without that
+    heading yield no projects (scanning the whole text picked up names).
     """
-    section = _extract_project_section(text)
-    source = section if section.strip() else text
+    source = _extract_project_section(text)
 
     candidates: List[str] = []
     for raw_line in source.splitlines():

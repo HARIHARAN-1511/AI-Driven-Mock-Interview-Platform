@@ -1,70 +1,24 @@
+"""Cross-platform (including Windows) equivalent of setup.sh."""
 import os
 import subprocess
 import sys
-import time
 
-def run_command(command):
-    try:
-        subprocess.run(command, shell=True, check=True)
-        return True
-    except subprocess.CalledProcessError:
-        return False
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-def setup_project():
-    print("🚀 Starting project setup...")
-    
-    # 1. Create and activate virtual environment
-    print("\n📦 Setting up virtual environment...")
+
+def main():
+    os.chdir(HERE)
     if not os.path.exists("venv"):
-        run_command("python -m venv venv")
-    
-    # Activate virtual environment
-    if sys.platform == "win32":
-        activate_script = "venv\\Scripts\\activate"
-    else:
-        activate_script = "source venv/bin/activate"
-    
-    # 2. Install requirements
-    print("\n📥 Installing requirements...")
-    run_command(f"{activate_script} && pip install --upgrade pip")
-    run_command(f"{activate_script} && pip install fastapi==0.104.1 uvicorn==0.24.0 python-multipart==0.0.6 openai==1.3.0 python-dotenv==1.0.0 pydantic==2.4.2 httpx==0.24.1 textblob==0.17.1 nltk==3.8.1 SpeechRecognition==3.10.0 PyAudio==0.2.13 requests==2.31.0")
-    
-    # 3. Download NLTK data
-    print("\n📚 Downloading NLTK data...")
-    run_command(f"{activate_script} && python -c \"import nltk; nltk.download('punkt'); nltk.download('averaged_perceptron_tagger'); nltk.download('brown')\"")
-    
-    # 4. Download TextBlob data
-    print("\n📚 Downloading TextBlob data...")
-    run_command(f"{activate_script} && python -m textblob.download_corpora")
-    
-    # 5. Start the server
-    print("\n🌐 Starting the server...")
-    if sys.platform == "win32":
-        server_command = f"{activate_script} && uvicorn main:app --reload"
-    else:
-        server_command = f"{activate_script} && uvicorn main:app --reload"
-    
-    # Start server in a new process
-    server_process = subprocess.Popen(server_command, shell=True)
-    
-    # Wait for server to start
-    print("⏳ Waiting for server to start...")
-    time.sleep(5)
-    
-    # 6. Run tests
-    print("\n🧪 Running tests...")
-    run_command(f"{activate_script} && python test_endpoints.py")
-    
-    print("\n✨ Setup complete! Server is running at http://localhost:8000")
-    print("📝 API documentation available at http://localhost:8000/docs")
-    print("\nPress Ctrl+C to stop the server")
-    
-    try:
-        server_process.wait()
-    except KeyboardInterrupt:
-        print("\n🛑 Stopping server...")
-        server_process.terminate()
-        server_process.wait()
+        subprocess.run([sys.executable, "-m", "venv", "venv"], check=True)
+    bin_dir = "Scripts" if sys.platform == "win32" else "bin"
+    python = os.path.join(HERE, "venv", bin_dir, "python")
+
+    subprocess.run([python, "-m", "pip", "install", "-r", "requirements.txt"], check=True)
+    subprocess.run([python, "-m", "spacy", "download", "en_core_web_sm"], check=True)
+
+    print("Starting FastAPI backend on http://localhost:8000 (docs at /docs)")
+    subprocess.run([python, "-m", "uvicorn", "main:app", "--reload"], check=True)
+
 
 if __name__ == "__main__":
-    setup_project() 
+    main()

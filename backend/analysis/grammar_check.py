@@ -3,18 +3,23 @@ try:
 except ImportError:
     from language_tool_python import LanguageTool
 
-import re
+import os
 from typing import List, Dict
 
 class GrammarChecker:
     def __init__(self):
+        # GRAMMAR_CHECK=off keeps answer text from being sent to languagetool.org.
+        if (os.getenv("GRAMMAR_CHECK") or "public").strip().lower() == "off":
+            self.tool = None
+            print("[GrammarChecker] Disabled by GRAMMAR_CHECK=off")
+            return
         try:
             # Use Public API to avoid downloading 200MB Java zip binary / 153B download errors
             self.tool = LanguageTool('en-US')
             print("[GrammarChecker] [OK] LanguageTool API initialized")
         except Exception:
             self.tool = None
-            print("[GrammarChecker] [OK] Using lightweight local grammar & filler word analysis")
+            print("[GrammarChecker] [OK] LanguageTool unavailable; grammar will not be checked")
 
     def check_text(self, text: str) -> Dict:
         try:
@@ -26,7 +31,7 @@ class GrammarChecker:
                 matches = self.tool.check(text)
                 for match in matches:
                     error_details.append({
-                        'sentence': text[match.offset:match.offset + match.errorLength],
+                        'sentence': text[match.offset:match.offset + match.error_length],
                         'error': match.message,
                         'suggestions': match.replacements
                     })
@@ -45,13 +50,15 @@ class GrammarChecker:
 
             return {
                 'total_errors': total_errors,
-                'errors': error_details
+                'errors': error_details,
+                'checked': self.tool is not None
             }
         except Exception as e:
             print(f"Error checking grammar: {e}")
             return {
                 'total_errors': 0,
                 'errors': [],
+                'checked': False,
                 'error': str(e)
             }
 
