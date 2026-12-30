@@ -36,14 +36,14 @@ _PROVIDER_DEFAULTS = {
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
         "key_env": "GROQ_API_KEY",
-        "fast": "llama-3.1-8b-instant",
-        "large": "llama-3.1-70b-versatile",
+        "fast": "openai/gpt-oss-20b",
+        "large": "openai/gpt-oss-120b",
     },
     "openrouter": {
         "base_url": "https://openrouter.ai/api/v1",
         "key_env": "OPENROUTER_API_KEY",
-        "fast": "meta-llama/llama-3.1-8b-instruct:free",
-        "large": "meta-llama/llama-3.3-70b-instruct:free",
+        "fast": "openrouter/free",
+        "large": "openrouter/free",
     },
 }
 
@@ -105,3 +105,31 @@ def get_model(tier: str = "fast") -> str:
     cfg = _PROVIDER_DEFAULTS[_resolve_provider()]
     env_key = "LLM_MODEL_FAST" if tier == "fast" else "LLM_MODEL_LARGE"
     return os.getenv(env_key, "").strip() or cfg[tier]
+
+
+def complete(tier: str, messages: list, temperature: float, max_tokens: int) -> str:
+    """
+    Run one chat completion and return the reply text.
+
+    Reasoning models (gpt-oss) spend part of max_tokens on hidden reasoning,
+    so they get low effort plus extra headroom. An empty reply is an error,
+    which lets every caller use its fallback.
+    """
+    model = get_model(tier)
+    options = {}
+    if "gpt-oss" in model and _resolve_provider() == "groq":
+        options["extra_body"] = {"reasoning_effort": "low"}
+    if "gpt-oss" in model or model == "openrouter/free":
+        max_tokens += 1024
+
+    response = get_client().chat.completions.create(
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        **options,
+    )
+    text = (response.choices[0].message.content or "").strip()
+    if not text:
+        raise ValueError(f"Empty reply from model {model}")
+    return text

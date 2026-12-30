@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 echo "Setting up Nova AI Interviewer backend..."
 cd backend
 

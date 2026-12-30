@@ -284,3 +284,29 @@ if __name__ == "__main__":
         [sys.executable, "-m", "pytest", __file__, "-v"],
         cwd=os.path.dirname(__file__),
     )
+
+
+# ============================================================
+# 4. REGRESSIONS
+# ============================================================
+
+def test_empty_document_has_no_chunks():
+    from analysis.chunking import chunk_resume
+    assert chunk_resume("   ") == []
+
+
+def test_name_is_not_a_project_without_projects_heading():
+    from analysis.entity_extraction import extract_projects
+    assert extract_projects("Asha Rao\nStaff nurse at City Hospital") == []
+
+
+def test_interview_is_padded_for_any_profession():
+    from analysis.interview_session import _pad_coverage
+    entries = _pad_coverage([], 5)
+    assert len(entries) == 5
+    assert all(e["presence"] == "general" and e["question"] for e in entries)
+
+
+def test_typed_answer_has_no_speaking_pace():
+    from analysis.audio_analysis import analyze_delivery
+    assert analyze_delivery([], "one two three four", None)["words_per_minute"] is None

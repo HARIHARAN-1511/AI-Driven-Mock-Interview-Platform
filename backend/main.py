@@ -26,14 +26,15 @@ import pdfplumber
 from dotenv import find_dotenv, load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from openai import OpenAI
 from pydantic import BaseModel
+
+load_dotenv(find_dotenv(usecwd=True) or find_dotenv())
 
 # Import analysis modules
 from analysis.grammar_check import GrammarChecker
 from analysis.speech_to_text import SpeechRecognizer
 from analysis.text_analysis import TextAnalyzer
-from analysis.llm_client import get_client, get_model
+from analysis.llm_client import complete
 
 # Nova session pipeline (graceful degradation if deps are missing)
 try:
@@ -51,8 +52,6 @@ try:
 except ImportError as e:
     REPORT_AVAILABLE = False
     print(f"[main] [FAIL] Report builder unavailable: {e}")
-
-load_dotenv(find_dotenv(usecwd=True) or find_dotenv())
 
 app = FastAPI(title="Nova AI Interviewer API")
 
@@ -127,6 +126,7 @@ class FeedbackRequest(BaseModel):
 
 class TextRequest(BaseModel):
     text: str
+    include_grammar: bool = True
 
 class ExtractEntitiesRequest(BaseModel):
     text: str
@@ -388,8 +388,8 @@ Return ONLY a JSON array of strings. No markdown, no numbering, no explanation."
         else:
             user_content += "\nNo resume provided. Generate general questions for this role."
 
-        response = get_client().chat.completions.create(
-            model=get_model("fast"),
+        reply = complete(
+            "fast",
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content}
@@ -398,7 +398,7 @@ Return ONLY a JSON array of strings. No markdown, no numbering, no explanation."
             max_tokens=1000
         )
 
-        cleaned = strip_markdown_fences(response.choices[0].message.content)
+        cleaned = strip_markdown_fences(reply)
         questions = json.loads(cleaned)
 
         if not isinstance(questions, list) or len(questions) == 0:
@@ -437,8 +437,8 @@ Return only the follow-up question or "COMPLETE". No explanation."""
             except Exception as rag_err:
                 print(f"[RAG] Follow-up retrieval failed: {rag_err}")
 
-        response = get_client().chat.completions.create(
-            model=get_model("fast"),
+        reply = complete(
+            "fast",
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content}
@@ -447,7 +447,7 @@ Return only the follow-up question or "COMPLETE". No explanation."""
             max_tokens=100
         )
 
-        followup = response.choices[0].message.content.strip().strip('"').strip("'")
+        followup = reply.strip('"').strip("'")
         return {"followup": followup}
 
     except Exception as e:
@@ -491,8 +491,8 @@ Return ONLY valid JSON with this exact structure (no markdown, no extra text):
         if request.sentiment_analysis:
             user_content += f"\nSentiment Analysis: {json.dumps(request.sentiment_analysis)}"
 
-        response = get_client().chat.completions.create(
-            model=get_model("large"),
+        reply = complete(
+            "large",
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content}
@@ -501,7 +501,7 @@ Return ONLY valid JSON with this exact structure (no markdown, no extra text):
             max_tokens=2000
         )
 
-        cleaned = strip_markdown_fences(response.choices[0].message.content)
+        cleaned = strip_markdown_fences(reply)
         return json.loads(cleaned)
 
     except Exception as e:
@@ -535,7 +535,8 @@ async def analyze_text(request: TextRequest):
     """Analyze text for grammar, sentiment, and filler words."""
     try:
         text_result = text_analyzer.analyze_text(request.text)
-        grammar_result = grammar_checker.check_text(request.text)
+        grammar_result = (grammar_checker.check_text(request.text)
+                          if request.include_grammar else None)
         return {
             "text_analysis": text_result,
             "grammar_analysis": grammar_result

@@ -24,12 +24,14 @@ export default function Demo() {
   const [jdText, setJdText] = useState("");
   const [jdFileName, setJdFileName] = useState("");
   const [isParsingJd, setIsParsingJd] = useState(false);
+  const [jdError, setJdError] = useState("");
 
   // Resume state
   const [resumeText, setResumeText] = useState("");
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [resumeError, setResumeError] = useState("");
 
   // Coverage preview (computed when leaving the resume step)
   const [skillsPreview, setSkillsPreview] = useState<{
@@ -60,17 +62,16 @@ export default function Demo() {
 
   const startCamera = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: true,
-      });
+      const stream = await navigator.mediaDevices
+        .getUserMedia({ video: true, audio: true })
+        .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }));
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
       setCameraReady(true);
       setCameraError("");
     } catch (err: any) {
       setCameraError(
-        "Could not access camera/microphone. Please grant permission and try again."
+        "Could not access camera/microphone. You can still continue and type your answers."
       );
       setCameraReady(false);
     }
@@ -81,6 +82,7 @@ export default function Demo() {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsParsingJd(true);
+    setJdError("");
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -91,12 +93,13 @@ export default function Demo() {
       setJdFileName(file.name);
     } catch (err) {
       console.error("JD upload error:", err);
-      try {
-        const text = await file.text();
-        setJdText(text);
+      // Only plain text can be read in the browser; a PDF would load as garbage.
+      if (file.name.toLowerCase().endsWith(".txt")) {
+        setJdText(await file.text());
         setJdFileName(file.name);
-      } catch {
-        /* leave empty */
+      } else {
+        setJdText("");
+        setJdError("Could not read this file. Try another PDF or a TXT file.");
       }
     } finally {
       setIsParsingJd(false);
@@ -109,6 +112,7 @@ export default function Demo() {
     if (!file) return;
     setResumeFile(file);
     setIsUploading(true);
+    setResumeError("");
     setUploadSuccess(false);
 
     try {
@@ -124,12 +128,13 @@ export default function Demo() {
       setUploadSuccess(true);
     } catch (err) {
       console.error("Resume upload error:", err);
-      try {
-        const text = await file.text();
-        setResumeText(text);
+      // Only plain text can be read in the browser; a PDF would load as garbage.
+      if (file.name.toLowerCase().endsWith(".txt")) {
+        setResumeText(await file.text());
         setUploadSuccess(true);
-      } catch {
-        /* leave empty */
+      } else {
+        setResumeText("");
+        setResumeError("Could not read this file. Try another PDF or a TXT file.");
       }
     } finally {
       setIsUploading(false);
@@ -137,9 +142,9 @@ export default function Demo() {
   };
 
   // Leaving the resume step: build a quick matched/gaps preview.
-  const goFromResumeToCamera = async () => {
+  const goFromResumeToCamera = async (resume: string) => {
     setStep(TOTAL_STEPS);
-    if (!jdText.trim() && !resumeText.trim()) return;
+    if (!jdText.trim() && !resume.trim()) return;
     try {
       const [jdRes, resumeRes] = await Promise.all([
         jdText.trim()
@@ -149,11 +154,11 @@ export default function Demo() {
               body: JSON.stringify({ text: jdText }),
             }).then((r) => r.json())
           : Promise.resolve({ skills: [] }),
-        resumeText.trim()
+        resume.trim()
           ? fetch("/api/extract-entities", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: resumeText }),
+              body: JSON.stringify({ text: resume }),
             }).then((r) => r.json())
           : Promise.resolve({ skills: [] }),
       ]);
@@ -379,7 +384,7 @@ export default function Demo() {
                         ) : (
                           <>
                             <p className="text-[#8B9BB4] mb-1 text-sm">
-                              Drop the JD PDF here or click to browse
+                              Click to choose the JD file
                             </p>
                             <p className="text-xs text-[#8B9BB4]/60">
                               PDF or TXT · Max 10MB
@@ -388,6 +393,10 @@ export default function Demo() {
                         )}
                       </label>
                     </div>
+                  )}
+
+                  {jdError && (
+                    <p className="mt-3 text-sm text-[#EF4444]">{jdError}</p>
                   )}
 
                   {isParsingJd && (
@@ -448,7 +457,7 @@ export default function Demo() {
                           <p className="text-[#8B9BB4] mb-1">
                             {resumeFile
                               ? resumeFile.name
-                              : "Drop your PDF here or click to browse"}
+                              : "Click to choose your resume"}
                           </p>
                           <p className="text-xs text-[#8B9BB4]/60">
                             PDF or TXT · Max 10MB
@@ -457,6 +466,10 @@ export default function Demo() {
                       )}
                     </label>
                   </div>
+
+                  {resumeError && (
+                    <p className="mt-3 text-sm text-[#EF4444]">{resumeError}</p>
+                  )}
 
                   {isUploading && (
                     <div className="mt-4 flex items-center gap-3 text-[#6C63FF]">
@@ -478,14 +491,14 @@ export default function Demo() {
                     <button
                       onClick={() => {
                         setResumeText("");
-                        goFromResumeToCamera();
+                        goFromResumeToCamera("");
                       }}
                       className="px-5 py-3 rounded-xl font-semibold text-[#8B9BB4] hover:text-[#F0F4FF] transition-all text-sm"
                     >
                       Skip for now
                     </button>
                     <button
-                      onClick={goFromResumeToCamera}
+                      onClick={() => goFromResumeToCamera(resumeText)}
                       className="flex-1 py-3 rounded-xl font-semibold text-white bg-[#6C63FF] hover:bg-[#5B52EE] transition-all text-sm"
                     >
                       Continue →

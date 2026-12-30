@@ -31,7 +31,7 @@ from typing import Dict, List, Optional
 
 from analysis.coverage_map import build_coverage_map
 from analysis.entity_extraction import extract_entities
-from analysis.llm_client import get_client, get_model
+from analysis.llm_client import complete
 from analysis.session_rag import SessionRAG
 
 _SESSIONS: Dict[str, "InterviewSession"] = {}
@@ -64,11 +64,57 @@ _PRESENCE_FRAMING = {
         "This appears in BOTH the resume and the job description. "
         "Probe the DEPTH and authenticity of the claimed experience."
     ),
+    "general": (
+        "This is a general interview topic. Tie it to the role and to whatever "
+        "the excerpts say about the candidate's work, in any profession."
+    ),
     "project": (
         "This is a named project from the candidate's resume. "
         "Probe concrete specifics: their role, decisions, and outcomes."
     ),
 }
+
+
+# Used to fill the interview when the documents name too few known skills
+# (non-technical roles, short job descriptions).
+_GENERAL_TOPICS = [
+    ("Relevant experience",
+     "What experience has best prepared you for this role? Give a specific example."),
+    ("Problem solving",
+     "Tell me about a difficult problem you faced at work or in study, and how you solved it."),
+    ("Teamwork",
+     "Describe a time you disagreed with a colleague. What did you do, and how did it end?"),
+    ("Working under pressure",
+     "Tell me about a time you had too much to do at once. How did you decide what came first?"),
+    ("Learning from mistakes",
+     "Describe a mistake you made, how you handled it, and what you changed afterwards."),
+    ("Motivation",
+     "Why do you want this role, and what would you like to achieve in your first year?"),
+    ("Communication",
+     "Tell me about a time you had to explain something complicated to someone unfamiliar with it."),
+    ("Initiative",
+     "Give an example of something you improved without being asked."),
+    ("Feedback",
+     "What is the most useful criticism you have received, and what did you do with it?"),
+    ("Proudest achievement",
+     "Which achievement are you proudest of, and what was your own part in it?"),
+]
+
+
+def _pad_coverage(entries: List[Dict], needed: int) -> List[Dict]:
+    """Append general topics until there are at least `needed` entries."""
+    for name, question in _GENERAL_TOPICS:
+        if len(entries) >= needed:
+            break
+        entries.append({
+            "id": f"general:{name.lower()}",
+            "name": name,
+            "category": "General",
+            "presence": "general",
+            "priority": len(entries),
+            "question": question,
+        })
+    return entries
 
 
 # ===========================================================================
@@ -133,7 +179,9 @@ class InterviewSession:
         coverage = build_coverage_map(
             self.resume_entities, self.jd_entities, self.num_questions
         )
-        self.coverage_entries: List[Dict] = coverage["entries"]
+        self.coverage_entries: List[Dict] = _pad_coverage(
+            coverage["entries"], self.num_questions
+        )
         self.coverage_summary: Dict = coverage["summary"]
 
         self.rag = SessionRAG(self.session_id)
@@ -203,8 +251,8 @@ class InterviewSession:
             f"grounded in the excerpts above."
         )
         try:
-            response = get_client().chat.completions.create(
-                model=get_model("fast"),
+            reply = complete(
+                "fast",
                 messages=[
                     {"role": "system", "content": _QUESTION_SYSTEM},
                     {"role": "user", "content": user_content},
@@ -212,7 +260,7 @@ class InterviewSession:
                 temperature=0.6,
                 max_tokens=200,
             )
-            data = _parse_json_object(response.choices[0].message.content)
+            data = _parse_json_object(reply)
             question_text = str(data.get("question", "")).strip()
             note = str(data.get("grounding_note", "")).strip()
             if question_text:
@@ -222,7 +270,9 @@ class InterviewSession:
 
         # Safe fallback: still document-derived (the entity came from their
         # own resume/JD), just not LLM-phrased.
-        if entry["presence"] == "gap":
+        if entry["presence"] == "general":
+            fallback = entry["question"]
+        elif entry["presence"] == "gap":
             fallback = (
                 f"The role requires hands-on experience with {entry['name']}. "
                 f"Walk me through your actual experience with it — what have "
@@ -294,8 +344,8 @@ class InterviewSession:
             f"RELEVANT EXCERPTS:\n{_format_excerpts(hits)}"
         )
         try:
-            response = get_client().chat.completions.create(
-                model=get_model("fast"),
+            reply = complete(
+                "fast",
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -303,7 +353,7 @@ class InterviewSession:
                 temperature=0.5,
                 max_tokens=120,
             )
-            raw = response.choices[0].message.content.strip()
+            raw = reply
             if "COMPLETE" in raw.upper():
                 return None
             data = _parse_json_object(raw)

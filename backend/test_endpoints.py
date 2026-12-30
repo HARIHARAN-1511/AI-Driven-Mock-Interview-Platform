@@ -1,53 +1,27 @@
+"""Smoke test against a running backend: python test_endpoints.py"""
 import requests
-import json
 
 BASE_URL = "http://localhost:8000"
+TEXT = "I am a software engineer with 5 years of experience building APIs in Python."
 
-def test_grammar_analysis():
-    print("\nTesting Grammar Analysis...")
-    response = requests.post(
-        f"{BASE_URL}/analyze-grammar",
-        json={"text": "I am a software engineer with 5 years of experience. I have worked on many projects and have good communication skills."}
-    )
-    print(f"Status Code: {response.status_code}")
-    print("Response:", json.dumps(response.json(), indent=2))
 
-def test_text_analysis():
-    print("\nTesting Text Analysis...")
-    response = requests.post(
-        f"{BASE_URL}/analyze-text",
-        json={"text": "I am a software engineer with 5 years of experience. I have worked on many projects and have good communication skills."}
-    )
-    print(f"Status Code: {response.status_code}")
-    print("Response:", json.dumps(response.json(), indent=2))
+def post(path, body):
+    response = requests.post(f"{BASE_URL}{path}", json=body, timeout=120)
+    print(path, response.status_code)
+    response.raise_for_status()
+    return response.json()
 
-def test_speech_analysis():
-    print("\nTesting Speech Analysis...")
-    # Note: This is a placeholder. You'll need to provide an actual audio file
-    print("Please provide an audio file to test speech analysis")
-    print("You can test this endpoint through the Swagger UI at http://localhost:8000/docs")
 
-def test_get_questions():
-    print("\nTesting Get Questions...")
-    response = requests.get(
-        f"{BASE_URL}/get-questions?topic=Behavioral"
-    )
-    print(f"Status Code: {response.status_code}")
-    print("Response:", json.dumps(response.json(), indent=2))
+def main():
+    post("/analyze-grammar", {"text": TEXT})
+    post("/analyze-text", {"text": TEXT})
+    session = post("/start-session", {"resume_text": TEXT, "job_role": "Backend", "num_questions": 1})
+    sid = session["session_id"]
+    question = post("/next-question", {"session_id": sid})["question"]
+    post("/submit-answer", {"session_id": sid, "question_id": question["id"], "answer": TEXT})
+    report = post("/finish-session", {"session_id": sid})
+    print("Overall score:", report["overall_score"], "| AI feedback:", report["ai_feedback"])
 
-def test_generate_feedback():
-    print("\nTesting Generate Feedback...")
-    response = requests.post(
-        f"{BASE_URL}/generate-feedback",
-        json={"prompt": "The candidate discussed their experience in software development and demonstrated good communication skills."}
-    )
-    print(f"Status Code: {response.status_code}")
-    print("Response:", json.dumps(response.json(), indent=2))
 
 if __name__ == "__main__":
-    print("Testing all endpoints...")
-    test_grammar_analysis()
-    test_text_analysis()
-    test_speech_analysis()
-    test_get_questions()
-    test_generate_feedback() 
+    main()

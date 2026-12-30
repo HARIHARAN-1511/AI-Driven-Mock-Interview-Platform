@@ -67,6 +67,7 @@ function Sparkline({ points }) {
 }
 
 const PRESENCE_BADGE = {
+  general: { label: "General", cls: "bg-[#6C63FF]/10 text-[#6C63FF] border-[#6C63FF]/20" },
   gap: { label: "JD Gap", cls: "bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/20" },
   matched: { label: "Matched", cls: "bg-[#10B981]/10 text-[#10B981] border-[#10B981]/20" },
   project: { label: "Project", cls: "bg-[#00D4FF]/10 text-[#00D4FF] border-[#00D4FF]/20" },

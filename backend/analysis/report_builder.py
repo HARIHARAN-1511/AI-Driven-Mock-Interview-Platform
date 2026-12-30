@@ -29,7 +29,7 @@ from typing import Dict, List
 
 from analysis.audio_analysis import analyze_delivery
 from analysis.depth_scoring import score_answer_depth
-from analysis.llm_client import get_client, get_model
+from analysis.llm_client import complete
 
 # ---------------------------------------------------------------------------
 # Analysis tool singletons (spaCy/VADER + LanguageTool public API)
@@ -74,6 +74,11 @@ def _grade(score: float) -> str:
     return "F"
 
 
+def _length_weight(depth: Dict) -> float:
+    """0.3 for a very short answer, rising to 1.0 at full length."""
+    return 0.3 + 0.7 * depth["length_adequacy"] / 100.0
+
+
 def _estimate_duration_sec(answer: str) -> float:
     """Fallback answer duration when the client didn't send one (~140 WPM)."""
     words = max(len(re.findall(r"[a-zA-Z']+", answer)), 1)
@@ -106,10 +111,12 @@ def _full_source_texts(session, sources: List[Dict]) -> List[str]:
 def _score_question(session, record: Dict) -> Dict:
     """Compute every metric + the composite score for one answered question."""
     answer = record.get("answer") or ""
-    duration = record.get("duration_sec") or _estimate_duration_sec(answer)
+    spoken_duration = record.get("duration_sec")
+    duration = spoken_duration or _estimate_duration_sec(answer)
 
-    # 1. Delivery (pause timeline + restarts)
-    delivery = analyze_delivery(record.get("pauses"), answer, duration)
+    # 1. Delivery (pause timeline + restarts). Typed answers have no timing,
+    #    so no speaking pace is reported for them.
+    delivery = analyze_delivery(record.get("pauses"), answer, spoken_duration)
 
     # 2. Text analysis (fillers + sentiment)
     try:
@@ -123,9 +130,11 @@ def _score_question(session, record: Dict) -> Dict:
         fillers, avg_polarity = {"total": 0, "summary": {}}, 0.0
 
     # 3. Grammar (excluding filler entries to avoid double counting)
+    grammar_checked = False
     try:
         grammar_result = _get_grammar_checker().check_text(answer)
         grammar_issues = _grammar_errors_excluding_fillers(grammar_result)
+        grammar_checked = grammar_result.get("checked", False)
     except Exception as e:
         print(f"[Report] Grammar check failed: {e}")
         grammar_issues = []
@@ -143,11 +152,15 @@ def _score_question(session, record: Dict) -> Dict:
     filler_score = _clamp(100.0 - filler_rate_per_100 * 8.0)
     grammar_score = _clamp(100.0 - len(grammar_issues) * 12.0)
 
+    # Delivery, fillers and grammar only count in full once the answer is long
+    # enough to judge; a few words must not collect half the marks.
+    weight = _length_weight(depth)
+
     composite = round(
         content_score * 0.50
-        + delivery_score * 0.25
-        + filler_score * 0.15
-        + grammar_score * 0.10
+        + (delivery_score * 0.25
+           + filler_score * 0.15
+           + grammar_score * 0.10) * weight
     )
 
     return {
@@ -167,6 +180,7 @@ def _score_question(session, record: Dict) -> Dict:
         "filler_words": fillers,
         "grammar_issues": grammar_issues[:8],
         "grammar_issue_count": len(grammar_issues),
+        "grammar_checked": grammar_checked,
         "sentiment_compound": round(avg_polarity, 3),
     }
 
@@ -230,8 +244,8 @@ def _llm_qualitative(session, questions: List[Dict], weak_areas: List[Dict]) -> 
     }
 
     try:
-        response = get_client().chat.completions.create(
-            model=get_model("large"),
+        reply = complete(
+            "large",
             messages=[
                 {"role": "system", "content": _LLM_REPORT_SYSTEM},
                 {"role": "user", "content": user},
@@ -240,8 +254,9 @@ def _llm_qualitative(session, questions: List[Dict], weak_areas: List[Dict]) -> 
             max_tokens=700,
         )
         data = json.loads(re.sub(r"^```(?:json)?\s*\n?|\n?```\s*$", "",
-                                 response.choices[0].message.content.strip()))
+                                 reply))
         return {
+            "ai": True,
             "summary": str(data.get("summary") or fallback["summary"]),
             "strengths": [str(s) for s in (data.get("strengths") or [])][:3]
                          or fallback["strengths"],
@@ -313,10 +328,11 @@ def build_report(session) -> Dict:
     n = max(len(scored), 1)
     overall = round(sum(q["score"] for q in scored) / n)
     communication = round(sum(
-        max(0.0, 100.0 - q["delivery"]["hesitation_score"]) * 0.6
-        + _clamp(100.0 - (q["filler_words"]["total"]
-                          / max(q["delivery"]["word_count"], 1) * 100.0) * 8.0) * 0.25
-        + _clamp(100.0 - q["grammar_issue_count"] * 12.0) * 0.15
+        (max(0.0, 100.0 - q["delivery"]["hesitation_score"]) * 0.6
+         + _clamp(100.0 - (q["filler_words"]["total"]
+                           / max(q["delivery"]["word_count"], 1) * 100.0) * 8.0) * 0.25
+         + _clamp(100.0 - q["grammar_issue_count"] * 12.0) * 0.15)
+        * _length_weight(q["depth"])
         for q in scored
     ) / n)
     technical = round(sum(
@@ -349,6 +365,7 @@ def build_report(session) -> Dict:
         "recommended_resources": llm_layer["recommended_resources"],
         "communication_score": communication,
         "technical_score": round(_clamp(technical)),
+        "ai_feedback": llm_layer.get("ai", False),
         "total_duration_sec": round(cursor, 1),
         "hesitation_timeline": {
             "total_duration_sec": round(cursor, 1),
@@ -362,6 +379,7 @@ def build_report(session) -> Dict:
             "total_fillers": total_fillers,
             "filler_summary": filler_summary,
             "total_grammar_issues": total_grammar,
+            "grammar_checked": bool(scored) and all(q["grammar_checked"] for q in scored),
             "avg_words_per_minute": round(sum(wpms) / len(wpms)) if wpms else None,
             "total_silence_sec": total_silence,
             "total_restarts": total_restarts,

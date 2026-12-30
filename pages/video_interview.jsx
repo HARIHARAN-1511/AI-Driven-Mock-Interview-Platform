@@ -37,8 +37,8 @@ export default function VideoInterview() {
   const audio = useInterviewAudio();
 
   const videoRef = useRef(null);
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
+  const bootedRef = useRef(false);
+  const submittingRef = useRef(false);
 
   // ── Boot: load session, open camera, ask first question ─────────────
   useEffect(() => {
@@ -50,21 +50,22 @@ export default function VideoInterview() {
     }
     setSessionId(sid);
     setJobRole(role);
-    audio.startStream();
-    fetchNextQuestion(sid);
-    // eslint-disable-next-line react-hooks/deps
+    if (!speech.supported) setTypedMode(true);
+    audio.startStream().then((ok) => {
+      if (!ok) setTypedMode(true);
+    });
+    // Effects run twice under React Strict Mode; ask for one question only.
+    if (!bootedRef.current) {
+      bootedRef.current = true;
+      fetchNextQuestion(sid);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Attach the live stream to the video element once ready.
   useEffect(() => {
-    const attach = () => {
-      if (videoRef.current && audio.streamReady) {
-        // The hook owns its stream; grab it through a tiny trick: request
-        // again would double-prompt, so expose via getUserMedia-free path.
-      }
-    };
-    attach();
-  }, [audio.streamReady]);
+    if (videoRef.current) videoRef.current.srcObject = audio.stream;
+  }, [audio.stream]);
 
   // ── Typewriter effect ────────────────────────────────────────────────
   useEffect(() => {
@@ -100,7 +101,7 @@ export default function VideoInterview() {
         const res = await fetch("/api/analyze-text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: tail }),
+          body: JSON.stringify({ text: tail, include_grammar: false }),
         });
         const data = await res.json();
         const compound =
@@ -137,10 +138,11 @@ export default function VideoInterview() {
       setPhase("question");
     } catch (err) {
       console.error(err);
+      setCurrentQ(null);
       setErrorBanner(
         "Lost contact with the Nova backend. Check that it's running on port 8000."
       );
-      setPhase("question");
+      setPhase("error");
     }
   }, []);
 
@@ -160,13 +162,20 @@ export default function VideoInterview() {
       // analysis_results.jsx also reads novaAnalysis for text/grammar metrics.
       // Synthesize a compatible shape from the report's aggregate_metrics.
       const agg = report.aggregate_metrics || {};
+      const trend = report.sentiment_trend || [];
+      const averagePolarity =
+        trend.reduce((sum, pt) => sum + (pt.compound || 0), 0) /
+        Math.max(trend.length, 1);
       const analysisCompat = {
         text_analysis: {
           overall_analysis: {
-            average_polarity: (report.sentiment_trend || []).reduce(
-              (sum, pt) => sum + (pt.compound || 0),
-              0
-            ) / Math.max((report.sentiment_trend || []).length, 1),
+            average_polarity: averagePolarity,
+            overall_sentiment:
+              averagePolarity > 0.05
+                ? "Positive"
+                : averagePolarity < -0.05
+                ? "Negative"
+                : "Neutral",
           },
           filler_words: {
             total: agg.total_fillers || 0,
@@ -175,6 +184,7 @@ export default function VideoInterview() {
         },
         grammar_analysis: {
           total_errors: agg.total_grammar_issues || 0,
+          checked: agg.grammar_checked !== false,
           errors: [],
         },
       };
@@ -186,22 +196,24 @@ export default function VideoInterview() {
     } catch (err) {
       console.error(err);
       setErrorBanner("Could not generate the report. Please try again.");
-      setPhase("done");
+      setPhase("report_error");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Answer submission ────────────────────────────────────────────────
   const submitCurrentAnswer = useCallback(async () => {
-    if (!currentQ) return;
+    if (!currentQ || submittingRef.current) return;
+    submittingRef.current = true;
 
     // Stop capture first: pauses finalize, recorder flushes.
     const spoken = speech.stop();
     const { pauses, durationSec, recordingUrl } = await audio.stopAnswer();
     if (recordingUrl) setLastRecordingUrl(recordingUrl);
 
-    const answer = (typedMode ? typedText : spoken || speech.transcript).trim();
+    const answer = (typedMode ? typedText : spoken).trim();
     if (!answer) {
+      submittingRef.current = false;
       setPhase("question");
       setErrorBanner("I didn't catch an answer — speak or type one, then submit.");
       return;
@@ -218,8 +230,8 @@ export default function VideoInterview() {
           session_id: sessionId,
           question_id: currentQ.id,
           answer,
-          pauses,
-          duration_sec: durationSec,
+          pauses: typedMode ? [] : pauses,
+          duration_sec: typedMode ? null : durationSec,
         }),
       });
       if (!res.ok) throw new Error(`Submit failed (${res.status})`);
@@ -228,6 +240,7 @@ export default function VideoInterview() {
       if (currentQ.type === "main") setMainsDone((d) => d + 1);
       setTypedText("");
 
+      submittingRef.current = false;
       if (data.followup) {
         setCurrentQ(data.followup);
         setPhase("question");
@@ -242,6 +255,8 @@ export default function VideoInterview() {
       console.error(err);
       setErrorBanner("Something went wrong submitting your answer. Try again.");
       setPhase("question");
+    } finally {
+      submittingRef.current = false;
     }
   }, [
     currentQ, sessionId, typedMode, typedText,
@@ -252,6 +267,10 @@ export default function VideoInterview() {
     setErrorBanner("");
     speech.reset();
     setLastRecordingUrl(null);
+    if (typedMode) {
+      setPhase("listening");
+      return;
+    }
     if (!audio.startAnswer()) {
       setErrorBanner("Microphone unavailable — switch to Type mode below.");
       setTypedMode(true);
@@ -259,7 +278,18 @@ export default function VideoInterview() {
     }
     speech.start();
     setPhase("listening");
-  }, [audio, speech]);
+  }, [audio, speech, typedMode]);
+
+  // Changing mode mid-answer stops the capture; the answer is then restarted.
+  const switchMode = (typed) => {
+    if (typed === typedMode) return;
+    if (phase === "listening") {
+      speech.stop();
+      audio.stopAnswer();
+      setPhase("question");
+    }
+    setTypedMode(typed);
+  };
 
   const formatTime = (s) =>
     `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
@@ -304,7 +334,7 @@ export default function VideoInterview() {
     }
   };
 
-  if (phase === "done" && !errorBanner) {
+  if (phase === "done") {
     return (
       <div className="min-h-screen bg-[#080C14] flex items-center justify-center">
         <div className="text-center">
@@ -425,28 +455,19 @@ export default function VideoInterview() {
             <div className="mt-5 w-full max-w-sm rounded-xl overflow-hidden border border-[#1A2535] relative">
               {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
               <video
-                ref={(el) => {
-                  videoRef.current = el;
-                  if (el && audio.streamReady) {
-                    // Reuse the hook's stream via srcObject on mount.
-                    navigator.mediaDevices.getUserMedia &&
-                      (async () => {
-                        try {
-                          // The hook already holds the stream; attaching here
-                          // avoids a second permission prompt.
-                          el.srcObject = el.srcObject || null;
-                        } catch {}
-                      })();
-                  }
-                }}
+                ref={videoRef}
                 autoPlay
                 playsInline
                 muted
                 className="w-full aspect-video object-cover"
               />
-              {!audio.streamReady && (
+              {(!audio.streamReady || !audio.stream?.getVideoTracks().length) && (
                 <div className="absolute inset-0 flex items-center justify-center bg-[#080C14] text-[#8B9BB4] text-xs">
-                  Camera starting…
+                  {audio.error
+                    ? "Camera and microphone unavailable. Type your answers."
+                    : audio.streamReady
+                    ? "No camera detected"
+                    : "Camera starting…"}
                 </div>
               )}
               {phase === "listening" && (
@@ -490,7 +511,8 @@ export default function VideoInterview() {
                 {/* Mode toggle */}
                 <div className="flex gap-1.5">
                   <button
-                    onClick={() => setTypedMode(false)}
+                    onClick={() => switchMode(false)}
+                    disabled={!speech.supported}
                     className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer border ${
                       !typedMode
                         ? "bg-[#6C63FF]/15 border-[#6C63FF]/50 text-[#F0F4FF]"
@@ -500,7 +522,7 @@ export default function VideoInterview() {
                     🎙 Voice
                   </button>
                   <button
-                    onClick={() => setTypedMode(true)}
+                    onClick={() => switchMode(true)}
                     className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer border ${
                       typedMode
                         ? "bg-[#6C63FF]/15 border-[#6C63FF]/50 text-[#F0F4FF]"
@@ -555,7 +577,7 @@ export default function VideoInterview() {
 
             {/* Controls */}
             <div className="mt-4">
-              {(phase === "question" || phase === "loading") && currentQ && (
+              {phase === "question" && currentQ && (
                 <button
                   onClick={startListening}
                   className={`w-full py-4 rounded-xl font-semibold text-white transition-all flex items-center justify-center gap-3 ${
@@ -568,6 +590,19 @@ export default function VideoInterview() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
                   </svg>
                   {currentQ.type === "followup" ? "Answer Follow-up" : "Start Answering"}
+                </button>
+              )}
+
+              {(phase === "error" || phase === "report_error") && (
+                <button
+                  onClick={() => {
+                    setErrorBanner("");
+                    if (phase === "error") fetchNextQuestion(sessionId);
+                    else finishInterview(sessionId);
+                  }}
+                  className="w-full py-4 rounded-xl font-semibold text-white bg-[#6C63FF] hover:bg-[#5B52EE] transition-all"
+                >
+                  Retry
                 </button>
               )}
 

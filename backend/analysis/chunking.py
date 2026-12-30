@@ -113,6 +113,9 @@ def chunk_resume(
 
     Returns [{"section": "...", "text": "..."}, ...]
     """
+    if not (text or "").strip():
+        return []
+
     sections = _split_by_headings(text)
 
     final_chunks: List[Dict[str, str]] = []

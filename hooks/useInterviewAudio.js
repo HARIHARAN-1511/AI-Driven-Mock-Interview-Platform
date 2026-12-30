@@ -36,11 +36,14 @@ const LEVEL_UPDATE_MS = 80;
 
 export default function useInterviewAudio() {
   const [streamReady, setStreamReady] = useState(false);
+  const [stream, setStream] = useState(null);
   const [error, setError] = useState("");
   const [liveLevels, setLiveLevels] = useState(() => Array(LEVEL_BARS).fill(3));
   const [hesitationFlag, setHesitationFlag] = useState(false);
 
   const streamRef = useRef(null);
+  const pendingRef = useRef(null);
+  const mountedRef = useRef(true);
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
   const timeBufRef = useRef(null);
@@ -60,13 +63,23 @@ export default function useInterviewAudio() {
   // STREAM MANAGEMENT
   // ------------------------------------------------------------------
 
-  const startStream = useCallback(async () => {
-    if (streamRef.current) return true;
+  const openStream = useCallback(async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: true,
-      });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true,
+        });
+      } catch {
+        // No camera (or camera blocked): a microphone alone is enough.
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      // The page may have been left while the permission prompt was open.
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
       streamRef.current = stream;
 
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -80,6 +93,7 @@ export default function useInterviewAudio() {
       analyserRef.current = analyser;
       timeBufRef.current = new Uint8Array(analyser.fftSize);
 
+      setStream(stream);
       setStreamReady(true);
       setError("");
       return true;
@@ -89,6 +103,16 @@ export default function useInterviewAudio() {
       return false;
     }
   }, []);
+
+  const startStream = useCallback(() => {
+    if (streamRef.current) return Promise.resolve(true);
+    if (!pendingRef.current) {
+      pendingRef.current = openStream().finally(() => {
+        pendingRef.current = null;
+      });
+    }
+    return pendingRef.current;
+  }, [openStream]);
 
   const stopStream = useCallback(() => {
     trackingRef.current = false;
@@ -109,6 +133,7 @@ export default function useInterviewAudio() {
       audioCtxRef.current = null;
     }
     analyserRef.current = null;
+    setStream(null);
     setStreamReady(false);
   }, []);
 
@@ -203,6 +228,11 @@ export default function useInterviewAudio() {
 
   const stopAnswer = useCallback(() => {
     return new Promise((resolve) => {
+      // Nothing was being recorded (typed answer).
+      if (!trackingRef.current) {
+        resolve({ pauses: [], durationSec: null, recordingUrl: null });
+        return;
+      }
       // Close any open pause before stopping.
       if (pauseStartRef.current !== null) {
         const durationSec = (performance.now() - pauseStartRef.current) / 1000;
@@ -258,9 +288,16 @@ export default function useInterviewAudio() {
   }, []);
 
   // Cleanup on unmount
-  useEffect(() => stopStream, [stopStream]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopStream();
+    };
+  }, [stopStream]);
 
   return {
+    stream,
     streamReady,
     error,
     liveLevels,
